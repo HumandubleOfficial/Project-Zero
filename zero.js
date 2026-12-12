@@ -1,4 +1,5 @@
-/* The launcher's startup animation, which the page opens with and leaves up. */
+/* The launcher's startup animation, which the page opens with and leaves up.
+   Made from launcher/renderer/js/intro.js; the shapes are zero-art.js. */
 "use strict";
 
 (() => {
@@ -60,10 +61,9 @@
     return `M ${-hw + cx} ${-hh} L ${hw - cx} ${-hh} C ${hw - cx * k} ${-hh} ${hw} ${-hh + cy * k} ${hw} ${-hh + cy} L ${hw} ${hh - cy} C ${hw} ${hh - cy * k} ${hw - cx * k} ${hh} ${hw - cx} ${hh} L ${-hw + cx} ${hh} C ${-hw + cx * k} ${hh} ${-hw} ${hh - cy * k} ${-hw} ${hh - cy} L ${-hw} ${-hh + cy} C ${-hw} ${-hh + cy * k} ${-hw + cx * k} ${-hh} ${-hw + cx} ${-hh} Z`;
   }
 
-  const zeroOuter = letter(ring(206, 312, 146, 174), 0.06);
-  const zeroSlot = letter(ring(72, 168, 58, 92), 0.04);
-  const zeroWhite = new Path2D(zeroOuter);
-  zeroWhite.addPath(zeroSlot);
+  const Z = window.ZeroArt;
+  const zeroOuter = Z.outer;
+  const zeroSlot = Z.slot;
 
   // Half the width, and the outline, 624 tall like the 0.
   const LETTERS = {
@@ -120,40 +120,26 @@
     // Which squares of the grid the 0 covers, and how far the rest are from it.
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     const inside = (x, y) => ctx.isPointInPath(zeroOuter, x, y);
-    const far = (x, y) => {
-      for (let d = 0; d <= 236; d += 8) {
-        for (let a = 0; a < 24; a++) {
-          const angle = (a / 24) * Math.PI * 2;
-          if (inside(x + Math.cos(angle) * d, y + Math.sin(angle) * d)) return d;
-        }
-      }
-      return Infinity;
-    };
-
     for (let gy = -17; gy <= 17; gy++) {
       for (let gx = -17; gx <= 17; gx++) {
         const x = gx * PITCH;
         const y = gy * PITCH;
-        if (inside(x, y)) {
-          if (!ctx.isPointInPath(zeroSlot, x, y)) whites.push({ x, y, gx, gy });
-          continue;
-        }
-        // Half of the grid decides for both, so it is the same upside down.
-        const [nx, ny] = gy > 0 || (gy === 0 && gx > 0) ? [gx, gy] : [-gx, -gy];
-        const out = (far(x, y) - 20) / 205;
-        if (out < 0 || out > 1) continue;
-        if (out > 0.15 && noise(nx, ny, 1) < Math.pow((out - 0.15) / 0.85, 0.95)) continue;
-        const step = Math.max(0, Math.min(4, Math.round(out * 4.6 + (noise(nx, ny, 3) - 0.5) * 1.1)));
-        blues.push({
-          x, y, out,
-          size: PITCH * (0.86 - 0.46 * Math.pow(out, 0.85)),
-          colour: BLUES[step],
-          angle: Math.atan2(y, x),
-          radius: Math.hypot(x, y),
-          late: noise(gx, gy, 5),
-          turn: noise(gx, gy, 6),
-        });
+        if (inside(x, y) && !ctx.isPointInPath(zeroSlot, x, y)) whites.push({ x, y, gx, gy });
       }
+    }
+
+    // The trail behind the 0, from zero-art.js. Each square streaks in from
+    // far off to the left, the ones nearest the 0 first.
+    for (const sq of Z.trail) {
+      blues.push({
+        ...sq,
+        out: sq.fade,
+        colour: Z.tone(sq.fade),
+        late: noise(sq.k, sq.row + 20, 5),
+        from: 1500 + sq.k * 140 + noise(sq.k, sq.row + 20, 6) * 500,
+        drift: (noise(sq.k, sq.row + 20, 7) - 0.5) * 260,
+        turn: noise(sq.k, sq.row + 20, 8),
+      });
     }
 
     for (const square of whites) {
@@ -164,44 +150,23 @@
       square.late = noise(square.gx, square.gy, 9);
       square.turn = (noise(square.gx, square.gy, 10) - 0.5) * 5;
     }
-    // The outermost land last, so it settles from the middle out.
-    for (const square of blues) square.wait = square.late * 0.34 + square.out * 0.2;
+    // Front of the trail first, the tail last, a little ragged.
+    for (const square of blues) square.wait = square.fade * 0.42 + square.late * 0.12;
   })();
 
   // ----------------------------------------------------------- timeline
 
   const T = {
     white: 0.1, // squares start to arrive
-    whole: 1.1, // the squares become the 0
-    gust: 1.45, // the blue ones come up from underneath
-    light: 3.05, // they all light up
-    move: 3.55, // the 0 steps aside
-    project: 4.05,
-    zer: 4.5,
-    out: 6.1,
-    end: 6.6,
+    whole: 0.95, // they slam together into the 0
+    gust: 1.25, // the trail streaks in from the left
+    light: 2.45, // the lights come on, front to back
+    move: 3.05, // the camera pulls back
+    project: 3.5,
+    zer: 3.85,
+    out: 5.4,
+    end: 5.9,
   };
-
-  // ----------------------------------------------------------- pictures
-
-  // The lit 0, letters and squares, rendered by build/logo/render-logo.py.
-  // Without them everything is drawn flat, which is how it starts anyway.
-  const art = {};
-  const loaded = Promise.all(
-    ["zero", "zero-off", "tiles", ...Object.keys(LETTERS).map((key) => `letter-${key}`)].map(async (name) => {
-      const image = new Image();
-      image.src = `intro/${name}.webp`;
-      await image.decode().catch(() => null);
-      if (image.naturalWidth) art[name] = image;
-    })
-  );
-
-  /** A picture that covers `across` of the drawing's units, about its middle. */
-  function picture(name, across, alpha) {
-    if (alpha <= 0) return;
-    ctx.globalAlpha = alpha;
-    ctx.drawImage(art[name], -across / 2, -across / 2, across, across);
-  }
 
   // ------------------------------------------------------------ drawing
 
@@ -220,30 +185,23 @@
     ctx.fill();
   }
 
-  /** Where a blue square is when its flight is `e` of the way done. */
+  /** Where a trail square is when its flight is `e` of the way done: in from the left, easing hard. */
   function flight(b, e) {
     const left = 1 - e;
-    const angle = b.angle - left * (2.2 + b.turn * 0.9);
-    const radius = b.radius + left * (260 + b.turn * 320);
-    const fall = Math.pow(left, 1.35) * 1350;
-    return [Math.cos(angle) * radius, Math.sin(angle) * radius * (1 - left * 0.25) + fall];
+    return [b.x - left * b.from, b.y + left * left * b.drift];
   }
 
-  function drawLetter(key, x, y, scale, alpha) {
+  function drawLetter(key, x, y, scale, alpha, lit = 1) {
     ctx.save();
     ctx.globalAlpha = alpha;
     ctx.translate(x, y);
     ctx.scale(scale, scale);
-    if (art[`letter-${key}`]) {
-      picture(`letter-${key}`, 800, alpha);
-      ctx.restore();
-      return;
-    }
-    ctx.lineWidth = 40;
-    ctx.lineJoin = "round";
-    ctx.strokeStyle = NAVY;
-    ctx.stroke(LETTERS[key].path);
-    ctx.fillStyle = "#ffffff";
+    const face = ctx.createLinearGradient(0, -312, 0, 312);
+    face.addColorStop(0, "#ffffff");
+    face.addColorStop(1, "#cfe0ff");
+    ctx.shadowColor = `rgba(40, 130, 255, ${0.5 * lit})`;
+    ctx.shadowBlur = 50 * Math.hypot(ctx.getTransform().a, ctx.getTransform().b);
+    ctx.fillStyle = face;
     ctx.fill(LETTERS[key].path, "evenodd");
     ctx.restore();
   }
@@ -265,19 +223,26 @@
     const box = PLACES.box;
     const near = Math.min(w, h) / 1220;
     const wide = Math.min((w * 0.8) / (box.right - box.left), (h * 0.58) / (box.bottom - box.top));
-    const aside = inOut(part(t, T.move, 1.0));
+    const aside = inOut(part(t, T.move, 0.9));
+    // A hard push in as the 0 lands, settling back.
+    const slam = part(t, T.whole, 0.5);
+    const punch = 1 + 0.06 * Math.sin(Math.min(1, slam * 1.6) * Math.PI) * (1 - slam);
     const breath = 1 + 0.02 * outCubic(part(t, T.whole, 4));
-    const scale = (near + (wide - near) * aside) * breath;
-    const x = w / 2 - ((box.left + box.right) / 2) * wide * aside;
-    const y = h / 2 - ((box.top + box.bottom) / 2) * wide * aside;
+    const scale = (near + (wide - near) * aside) * breath * punch;
+    // The thud: a few pixels of shake that die away in a quarter second.
+    const shakeLeft = 1 - part(t, T.whole, 0.28);
+    const shake = shakeLeft > 0 && shakeLeft < 1 ? 9 * shakeLeft * shakeLeft : 0;
+    const x = w / 2 - ((box.left + box.right) / 2) * wide * aside + Math.sin(t * 90) * shake;
+    const y = h / 2 - ((box.top + box.bottom) / 2) * wide * aside + Math.cos(t * 77) * shake;
 
-    // Everything lit throws a little light on the room behind it.
+    // Everything lit throws light on the room behind it.
     const lit = outCubic(part(t, T.light, 0.6));
-    const flash = part(t, T.light, 0.18) * (1 - outCubic(part(t, T.light + 0.18, 0.8)));
-    if (lit > 0) {
+    const flash = part(t, T.light, 0.12) * (1 - outCubic(part(t, T.light + 0.12, 0.7)));
+    const thud = (1 - outCubic(part(t, T.whole, 0.6))) * (t >= T.whole ? 1 : 0);
+    if (lit > 0 || thud > 0) {
       const glow = ctx.createRadialGradient(x, y, 0, x, y, 900 * scale);
-      glow.addColorStop(0, `rgba(27, 120, 255, ${0.26 * lit + 0.3 * flash})`);
-      glow.addColorStop(0.45, `rgba(15, 80, 230, ${0.12 * lit + 0.12 * flash})`);
+      glow.addColorStop(0, `rgba(27, 120, 255, ${0.26 * lit + 0.32 * flash + 0.22 * thud})`);
+      glow.addColorStop(0.45, `rgba(15, 80, 230, ${0.12 * lit + 0.12 * flash + 0.08 * thud})`);
       glow.addColorStop(1, "rgba(5, 11, 34, 0)");
       ctx.fillStyle = glow;
       ctx.fillRect(0, 0, w, h);
@@ -286,63 +251,67 @@
     ctx.translate(x, y);
     ctx.scale(scale, scale);
 
-    // The gust: a few streaks of air that turn around the 0 ahead of the squares.
-    for (let i = 0; i < 7; i++) {
-      const u = part(t, T.gust + i * 0.07, 1.15);
+    // The shockwave as the 0 lands: a ring of light, and a second fainter one.
+    for (const [delay, strength] of [[0, 1], [0.08, 0.45]]) {
+      const u = part(t, T.whole + delay, 0.7);
       if (u <= 0 || u >= 1) continue;
-      ctx.strokeStyle = `rgba(170, 215, 255, ${0.5 * Math.sin(u * Math.PI)})`;
-      ctx.lineWidth = 4 + (i % 3) * 3;
-      ctx.lineCap = "round";
-      ctx.beginPath();
-      for (let k = 0; k <= 22; k++) {
-        const e = outCubic(clamp(u - 0.22 + (k / 22) * 0.22));
-        const left = 1 - e;
-        const a = 0.6 + i * 0.9 + e * 3.4;
-        const r = 330 + i * 34 + left * 260;
-        const px = Math.cos(a) * r;
-        const py = Math.sin(a) * r * 0.9 + Math.pow(left, 1.35) * 1200;
-        if (k) ctx.lineTo(px, py);
-        else ctx.moveTo(px, py);
-      }
-      ctx.stroke();
+      const e = outQuint(u);
+      ctx.save();
+      ctx.globalAlpha = strength * (1 - e) * 0.9;
+      ctx.strokeStyle = "#9fd8ff";
+      ctx.lineWidth = 26 * (1 - e) + 2;
+      ctx.scale(1 + e * 1.6, 1 + e * 1.6);
+      ctx.stroke(zeroOuter);
+      ctx.restore();
     }
 
-    // Blue squares: flat and dim on the way, then the lights come on in them.
-    const glowing = art.tiles ? outCubic(part(t, T.light + 0.04, 0.55)) : 0;
-    for (const b of glowing < 1 ? blues : []) {
-      const u = part(t, T.gust + b.wait, 1.45);
-      if (u <= 0) continue;
+    // Speed lines from the left, ahead of the trail.
+    for (let i = 0; i < 9; i++) {
+      const u = part(t, T.gust - 0.08 + i * 0.035, 0.55);
+      if (u <= 0 || u >= 1) continue;
+      const e = outCubic(u);
+      const row = (noise(i, 3, 11) - 0.5) * 560;
+      const head = -300 - (1 - e) * 1600;
+      const length = 260 + noise(i, 4, 12) * 420;
+      const line = ctx.createLinearGradient(head - length, 0, head, 0);
+      line.addColorStop(0, "rgba(120, 190, 255, 0)");
+      line.addColorStop(1, `rgba(170, 220, 255, ${0.55 * Math.sin(u * Math.PI)})`);
+      ctx.fillStyle = line;
+      ctx.fillRect(head - length, row - 2 - (i % 3), length, 4 + (i % 3) * 2);
+    }
+
+    // The trail: streaks in flat and dim, locks, then lights up from the 0 back.
+    // It gives way as ZER slides out over it, tail first.
+    for (const b of blues) {
+      const u = part(t, T.gust + b.wait, 0.75);
+      const gone = outCubic(part(t, T.zer - 0.15 + (1 - b.fade) * 0.25, 0.4));
+      if (u <= 0 || gone >= 1) continue;
       const e = outQuint(u);
       const [px, py] = flight(b, e);
-      const turn = u < 1 ? (1 - e) * (2 + b.turn * 5) : 0;
-      const on = part(t, T.light + b.out * 0.22, 0.16);
-      const spark = on * (1 - outCubic(part(t, T.light + b.out * 0.22 + 0.16, 0.7)));
-      const colour = mix(b.colour.map((v, i) => DIM[i] + (v - DIM[i]) * on), WHITE, spark * 0.45);
+      const on = part(t, T.light + b.fade * 0.35, 0.18);
+      const spark = on * (1 - outCubic(part(t, T.light + b.fade * 0.35 + 0.18, 0.5)));
 
-      // Its own wake, while it is still moving fast.
-      if (e < 0.97) {
-        ctx.fillStyle = colour;
-        for (let g = 1; g <= 3; g++) {
-          const [gx, gy] = flight(b, outQuint(clamp(u - g * 0.018)));
-          ctx.globalAlpha = 0.2 * (1 - e) * (4 - g);
-          square(gx, gy, b.size * (1 - g * 0.16), turn);
-        }
+      // A streak behind it while it is still moving fast.
+      if (e < 0.98) {
+        const long = (1 - e) * 520 + 20;
+        const tail = ctx.createLinearGradient(px - long, 0, px, 0);
+        tail.addColorStop(0, "rgba(40, 130, 255, 0)");
+        tail.addColorStop(1, `rgba(${b.colour.join(",")}, ${0.6 * (1 - e)})`);
+        ctx.globalAlpha = 1;
+        ctx.fillStyle = tail;
+        ctx.fillRect(px - long, py - b.size * 0.3, long, b.size * 0.6);
       }
+
+      // The click as it locks: it lands a touch big and settles.
+      const lock = part(t, T.gust + b.wait + 0.55, 0.2);
+      const size = b.size * (0.55 + 0.45 * e) * (1 + 0.18 * Math.sin(lock * Math.PI)) * (1 + spark * 0.2);
+      ctx.globalAlpha = clamp(u * 6) * (1 - gone);
       if (on > 0) {
-        ctx.globalAlpha = 0.1 * on + 0.2 * spark;
-        ctx.fillStyle = mix(b.colour, WHITE, 0.2);
-        square(px, py, b.size * (1.5 + spark * 0.7), turn);
+        Z.drawSquare(ctx, px, py, size, b.colour.map((v) => Math.round(v + (255 - v) * spark * 0.5)), on, 1 - 0.35 * b.fade);
+      } else {
+        ctx.fillStyle = mix(DIM, b.colour, 0.35);
+        square(px, py, size, 0);
       }
-      ctx.globalAlpha = clamp(u * 5);
-      ctx.fillStyle = colour;
-      square(px, py, b.size * (0.5 + 0.5 * e) * (1 + spark * 0.16), turn);
-    }
-    if (glowing > 0) {
-      picture("tiles", 1090, glowing);
-      // a surge as they come on
-      ctx.globalCompositeOperation = "lighter";
-      picture("tiles", 1090, 0.65 * flash);
-      ctx.globalCompositeOperation = "source-over";
     }
     ctx.globalAlpha = 1;
 
@@ -350,51 +319,47 @@
     // moves. The R goes first and stays on top, so it is drawn last.
     for (let i = PLACES.zer.length - 1; i >= 0; i--) {
       const { key, x: to } = PLACES.zer[i];
-      const u = part(t, T.zer + i * 0.1, 0.66);
-      if (u > 0) drawLetter(key, to * outCubic(u), 0, 1, 1);
+      const u = part(t, T.zer + i * 0.09, 0.55);
+      if (u > 0) drawLetter(key, to * outQuint(u), 0, 1, 1, lit);
     }
 
-    // PROJECT, a letter at a time.
+    // PROJECT, a letter at a time, dropping into place.
     PLACES.project.forEach(({ key, x: px, y: py, scale: ps }, i) => {
-      const u = part(t, T.project + i * 0.045, 0.45);
+      const u = part(t, T.project + i * 0.04, 0.4);
       if (u <= 0) return;
       const e = outQuint(u);
-      drawLetter(key, px - (1 - e) * 60, py + (1 - e) * 40, ps, clamp(u * 2.5));
+      drawLetter(key, px, py - (1 - e) * 90, ps * (1.25 - 0.25 * e), clamp(u * 3), lit);
     });
 
-    // The 0: squares first, then itself.
-    const whole = part(t, T.whole, 0.3);
+    // The 0: squares first, slamming in, then itself.
+    const whole = part(t, T.whole, 0.18);
     if (whole < 1) {
       ctx.fillStyle = "#ffffff";
       for (const s of whites) {
-        const u = part(t, T.white + s.late * 0.42, 0.6);
+        const u = part(t, T.white + s.late * 0.4, 0.45);
         if (u <= 0) continue;
-        const e = outQuint(u);
+        const e = u * u * (3 - 2 * u) * u; // gathers speed, hits hard
         const size = PITCH * (0.8 + 0.28 * outCubic(whole));
-        ctx.globalAlpha = clamp(u * 4);
+        ctx.globalAlpha = clamp(u * 4) * (1 - whole);
         square(s.fromX + (s.x - s.fromX) * e, s.fromY + (s.y - s.fromY) * e, size * (0.6 + 0.4 * e), (1 - e) * s.turn);
       }
     }
     if (whole > 0) {
-      const pop = 1 + 0.05 * Math.sin(part(t, T.whole, 0.45) * Math.PI);
       ctx.save();
-      ctx.scale(pop, pop);
-      if (art.zero && art["zero-off"]) {
-        picture("zero-off", 800, outCubic(whole));
-        picture("zero", 800, lit);
-        ctx.globalCompositeOperation = "lighter";
-        picture("zero", 800, 0.4 * flash);
-        ctx.globalCompositeOperation = "source-over";
-      } else {
-        ctx.globalAlpha = outCubic(whole);
-        ctx.lineWidth = 40;
-        ctx.lineJoin = "round";
-        ctx.strokeStyle = NAVY;
-        ctx.fillStyle = NAVY;
-        ctx.stroke(zeroOuter);
-        ctx.fill(zeroOuter);
+      // A flash of white on the face as it lands.
+      Z.drawZero(ctx, lit, outCubic(whole));
+      const hit = 1 - outCubic(part(t, T.whole, 0.35));
+      if (hit > 0) {
+        ctx.globalAlpha = hit * 0.9;
         ctx.fillStyle = "#ffffff";
-        ctx.fill(zeroWhite, "evenodd");
+        ctx.fill(zeroOuter);
+      }
+      if (flash > 0) {
+        ctx.globalCompositeOperation = "lighter";
+        ctx.globalAlpha = 0.35 * flash;
+        ctx.fillStyle = "#7cc0ff";
+        ctx.fill(zeroOuter);
+        ctx.globalCompositeOperation = "source-over";
       }
       ctx.restore();
     }
@@ -414,17 +379,10 @@
     if (shown < T.out) requestAnimationFrame(step);
   }
 
-  const waited = Promise.race([loaded, new Promise((done) => setTimeout(done, 2500))]);
-  waited.then(() => {
-    if (still || new URLSearchParams(location.search).has("still")) {
-      shown = T.out;
-      draw(T.out);
-    } else requestAnimationFrame(step);
-  });
-  // any that were slow still turn up in the finished picture
-  loaded.then(() => {
-    if (shown >= T.out) draw(T.out);
-  });
+  if (still || new URLSearchParams(location.search).has("still")) {
+    shown = T.out;
+    draw(T.out);
+  } else requestAnimationFrame(step);
 
   new ResizeObserver(() => draw(Math.min(shown, T.out))).observe(overlay);
 })();
