@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Project Zero</title>
+<meta name="description" content="A launcher for playing old Fortnite seasons on your own PC, with bots and friends. Early beta.">
+<link rel="icon" href="logo.png">
+<link rel="stylesheet" href="site.css">
+</head>
+<body>
+<header class="zero" id="zero" aria-hidden="true"><canvas></canvas></header>
+<main>
+  <h1 class="unseen">Project Zero</h1>
+  <p class="lead">Play old Fortnite seasons on your own PC, alone with bots or with friends.</p>
+  <div class="get">
+    <button id="get" type="button" disabled><span id="fill"></span><b id="getText">Download for Windows</b></button>
+    <p id="about" role="status">Early beta</p>
+  </div>
+
+  <section class="cols">
+    <div>
+      <h2>Before you start</h2>
+      <ul>
+        <li><b>Bring your own game.</b> Project Zero has no game files in it. You need your own copy of a season.</li>
+        <li><b>Expect bugs.</b> This is an early beta, and things will break.</li>
+        <li><b>Windows will warn you.</b> The installer isn't signed by a company, so Windows says it doesn't recognise it. Choose More info, then Run anyway.</li>
+      </ul>
+    </div>
+    <div>
+      <h2 id="newTitle">New in this version</h2>
+      <ul id="notes"><li>Loading</li></ul>
+    </div>
+  </section>
+</main>
+<footer>Made by fans. Not connected to Epic Games, which owns Fortnite. <a href="https://github.com/HumandubleOfficial/Project-Zero/releases">Releases on GitHub</a></footer>
+<script src="zero.js"></script>
+<script src="site.js"></script>
+</body>
+</html>
